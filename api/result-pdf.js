@@ -2,6 +2,8 @@
 // Vercel Serverless Function: turns a quiz result (onboarding_intents row) into a branded PDF.
 // Made once per result and language, stored in Supabase Storage (bucket "results"), the link
 // is written back on the row (pdf_url, pdf_lang). Every next tap just opens that link.
+// v6 (23 Dec 2026): her final type texts; page 1 is the full family profile (motto, description, why we picked, where it goes wrong).
+// v4 (Oct 2026): family type names read from cbldl app_config 'ams_type_names' (rename = no Vercel change).
 //
 // Called by the app (assets/js/match.js, AMSMatch.pdf) with the member's Supabase token:
 //   POST { id: <row id>, lang: 'en'|'nl' }   Authorization: Bearer <user access token>
@@ -43,7 +45,15 @@ const NAMES = [
   ['The Untouchables', 'De Onaanraakbaren'],
 ];
 const keyOf = (x) => String(x || '').toLowerCase().replace(/[^a-z0-9]/g, '');   // "Free-Rangers" = "Free Rangers"
+// Names can be changed without touching Vercel: cbldl app_config 'ams_type_names' [{en, nl, aliases}] wins (v4, Oct 2026).
+let CFG_NAMES = [];
+function cfgRow(n) {
+  const k = keyOf(n);
+  return CFG_NAMES.find((r) => [r.en, r.nl].concat(r.aliases || []).some((x) => keyOf(x) === k)) || null;
+}
 function nameIn(n, lang) {
+  const row = cfgRow(n);
+  if (row) return row[lang === 'nl' ? 'nl' : 'en'];
   const k = keyOf(n);
   for (const pair of NAMES) if (keyOf(pair[0]) === k || keyOf(pair[1]) === k) return pair[lang === 'nl' ? 1 : 0];
   const m = String(n || '').trim().toLowerCase().match(/^(\d+)\s+(kids, sorted|kinderen, geregeld)$/);
@@ -53,28 +63,39 @@ function nameIn(n, lang) {
 
 // The six family types: illustration (Cloudinary) + tagline + description, both languages (her copy, 1 Oct 2026).
 const TYPES = {
-  'bakfietsnomads': { img: 'https://res.cloudinary.com/dhgfmuuo9/image/upload/w_1000,q_auto:good,f_jpg/bakfiets-nomads_rxj47n.png',
-    nl: { name: 'Bakfietsnomaden', tag: 'Niets is ver als de accu vol is.', text: 'Voor jullie begint een leuk uitje waar andere gezinnen Google Maps openen en zeggen: “Dat is best een eind.” Elf kilometer tegenwind is geen afstand, het is frisse lucht. Regenkap dicht, kinderen erin, snacks mee en gáán.' },
-    en: { name: 'Bakfiets Nomads', tag: 'Nothing’s far when the battery’s full.', text: 'For you, a good day out starts where other families open Google Maps and say, “That’s quite far.” Eleven kilometres into a headwind isn’t distance, it’s fresh air. Rain cover down, kids in, snacks packed - go.' } },
+  'bakfietsnomads': { img: 'https://res.cloudinary.com/dhgfmuuo9/image/upload/w_1000,q_auto:good,f_jpg/pdf-bakfietsnomaden-2026-12.jpg',
+    nl: { name: "Bakfietsnomaden", tag: "Niets is té ver als de accu vol is.", text: "Voor jullie begint een leuk uitje waar andere gezinnen Google Maps openen en geschokt zeggen: “Dat is buiten de ring!” Elf kilometer tegenwind is geen afstand, het is frisse lucht. Regenkap dicht, kinderen erin, snacks mee en gáán.", why: "water, avontuur, dagtripjes, bossen, eilanden en plekken waarvoor je eindelijk kunt zeggen dat die elektrische bakfiets zichzelf terugverdient.", wrong: "Het gaat mis bij 9 procent accu, ergens voorbij Durgerdam, met wind tegen en twee kinderen die vragen of we er al bijna zijn." },
+    en: { name: "Bakfiets Nomads", tag: "Nothing’s far when the battery’s full.", text: "For you, a fun day out starts where other families open Google Maps and say in shock: “That’s too far!” Eleven kilometres into a headwind isn’t distance, it’s fresh air. Rain cover down, kids in, snacks packed and go.", why: "water, adventure, day trips, forests, islands and places that finally let you say that electric cargo bike is paying for itself.", wrong: "It goes wrong at 9 percent battery, somewhere past Durgerdam, with a headwind and two kids asking if you’re nearly there yet." } },
   'sandpitsommeliers': { img: 'https://res.cloudinary.com/dhgfmuuo9/image/upload/w_1000,q_auto:good,f_jpg/De_Zandbak-sommeliers_ls0lwi.png',
-    nl: { name: 'Zandbak-Sommeliers', tag: 'De zandbak voor hen. Wijntjes voor jullie.', text: 'Een geslaagd familie-uitje heeft bij jullie twee doelgroepen. De kinderen willen spelen, rennen en verdwijnen. Jullie willen goed eten, een fijn terras, nog een rondje. Met de kids dichtbij en veilig, maar vooral 100% vermaakt.' },
-    en: { name: 'Sandpit Sommeliers', tag: 'The sandpit for them. Wine for you.', text: 'A successful family outing has two target groups. The kids want to play, run around and disappear. You want good food, a nice terrace and one more round. Kids close by and safe - but preferably 100% occupied.' } },
+    nl: { name: "Zandbak-Sommeliers", tag: "De zandbak voor hen. Wijntjes voor jullie.", text: "Een geslaagd familie-uitje heeft bij jullie twee doelgroepen. Kinderen die willen spelen, rennen en verdwijnen. Jullie willen goed eten, een fijn terras, nog een rondje. De kids dichtbij en veilig, maar vooral 100% vermaakt.", why: "family food spots, markten, terrassen naast speeltuinen en die bijzondere plekken waar de kinderen zichzelf vermaken terwijl jullie doen alsof dit uitje vooral voor hen was.", wrong: "Het gaat mis als het terras vol zit en de enige vrije tafel geen zicht heeft op de speeltuin. Dan moeten jullie om de beurt, en om de beurt is nou niet bepaald de gezellige familiedag die het hoort te zijn." },
+    en: { name: "Sandbox Sommeliers", tag: "The sandpit for them. Wine for you.", text: "A successful family outing has two target groups. Kids who want to play, run around and disappear. You want good food, a nice terrace, another round. The kids close by and safe, but most importantly 100% entertained.", why: "family food spots, markets, terraces next to playgrounds and those rare places where the kids entertain themselves while you pretend this outing was mainly for them.", wrong: "It goes wrong when the terrace is full and the only free table has no view of the playground. Then you have to take turns, and taking turns does not make it that cosy family afternoon after-all." } },
   'freerangers': { img: 'https://res.cloudinary.com/dhgfmuuo9/image/upload/w_1000,q_auto:good,f_jpg/Vrije_uitlopers_znrxby.png',
-    nl: { name: 'Vrije Uitlopers', tag: 'Hoe viezer het kind, hoe beter de dag.', text: 'Een grasveld met klimboom en modder. Een geit en water waar eigenlijk niet in gesprongen mocht worden: doe er nog een zelfgemaakt vlot bij en het is een geslaagde middag. Waar het misgaat? Als de reservebroek thuisligt. Of bij schoonouders die nét de vloer hebben gedweild.' },
-    en: { name: 'Free-Rangers', tag: 'The dirtier the child, the better the day.', text: 'A field, a climbing tree and some mud. Add a goat, water they definitely weren’t meant to jump into and a homemade raft: perfect afternoon. It only goes wrong when the spare trousers are still at home. Or when the grandparents have just mopped the floor.' } },
+    nl: { name: "Vrije Uitlopers", tag: "Hoe viezer het kind, hoe beter de dag.", text: "Een grasveld met klimboom en modder. Een geit en water waar eigenlijk niet in gesprongen mocht worden: doe er nog een zelfgemaakt vlot bij en het is een geslaagde middag.", why: "natuurspeeltuinen, kinderboerderijen, bossen, gratis buitenavonturen en plekken waar schone schoenen geen enkele kans maken.", wrong: "Het gaat mis in de wasmachine. En bij de schoonouders, die de vloer net hadden gedweild." },
+    en: { name: "Free-Range Chicks", tag: "The dirtier the child, the better the day.", text: "A field with a climbing tree and mud. A goat and water they definitely weren’t supposed to jump into: add a homemade raft and it’s a successful afternoon.", why: "nature playgrounds, petting zoos, forests, free outdoor adventures and places where clean shoes don’t stand a chance.", wrong: "It goes wrong in the washing machine. And at the grandparents’, who had just mopped the floor." } },
   'culturehoppers': { img: 'https://res.cloudinary.com/dhgfmuuo9/image/upload/w_1000,q_auto:good,f_jpg/Cultuurhoppers_x4ldx9.png',
-    nl: { name: 'Cultuurhoppers', tag: 'Een beetje cultuur kan nooit kwaad. Zeker niet als er een speurtocht bij zit.', text: 'Jullie vinden dat kinderen best wat cultuur mogen meekrijgen. Dus gaan ze mee naar musea, jeugdtheater, lichtshows en exposities waar je vaak óók ergens op een knop mag drukken. Jullie staan ondertussen diep onder de indruk van de kunst; zij hebben na twaalf minuten hun ware passie gevonden: de museumshop.' },
-    en: { name: 'Culture Hoppers', tag: 'A little culture never hurt anyone. Especially if there’s a treasure hunt.', text: 'You think children should get a bit of culture too. So along they come to museums, children’s theatre, light shows and exhibitions where, thankfully, there’s usually something they’re allowed to press. You’re deeply moved by the art; twelve minutes in, they’ve discovered their true passion: the museum shop.' } },
+    nl: { name: "Cultuurhoppers", tag: "Kunst, cultuur en strategisch getimede snack-pauzes. Dát is pas opvoeden.", text: "Jullie vinden dat kinderen best wat cultuur mogen meekrijgen. Want van intellectueel verantwoorde uitjes is nog nooit iemand slechter geworden. Dus gaan ze mee naar musea, jeugdtheater, lichtshows en exposities waar er heel soms óók ergens op een knop gedrukt mag worden. Jullie staan diep onder de indruk van de kunst; de kids hebben na twaalf minuten hun ware passie gevonden: de museumshop.", why: "interactieve musea, theater, science, bijzondere tentoonstellingen, workshops en culturele uitjes waar kinderen niet na twaalf minuten vragen wanneer jullie weer weggaan.", wrong: "Het gaat mis in de museumwinkel, ter hoogte van de gum in de vorm van een zonnebloem." },
+    en: { name: "Culture Hoppers", tag: "Art, culture and strategically timed snack breaks. Now that’s parenting.", text: "You think kids should get a bit of culture too. Because intellectually enriching outings have never hurt anyone. So they come along to museums, children’s theatre, light shows and exhibitions where, sometimes, there’s also a button they’re allowed to press. You’re deeply impressed by the art; after twelve minutes, the kids have discovered their true passion: the museum shop.", why: "interactive museums, theatre, science, special exhibitions, workshops and cultural outings where the kids don’t ask after twelve minutes when you’re leaving again.", wrong: "It goes wrong in the museum shop, right around the sunflower-shaped eraser." } },
   'talentmanagers': { img: 'https://res.cloudinary.com/dhgfmuuo9/image/upload/w_1000,q_auto:good,f_jpg/Talentmanager_updkhd.png',
-    nl: { name: 'Talent Managers', tag: 'Ze hoeven echt niet overal op. Alleen op de goede dingen.', text: 'Jullie kind hoeft echt niet overal de beste in te zijn. Natuurlijk niet. Het is alleen wel fijn als ze zwemmen, klimmen, muziek maken, creatief bezig zijn, een beetje techniek meekrijgen en misschien nog iets met zelfvertrouwen. Jullie noemen dat geen volle agenda. Jullie noemen dat kijken waar hun talent ligt. En terwijl het kind bij circus hangt, drinken jullie een matcha en googelen jullie alvast “AI-cursus kinderen Amsterdam”.' },
-    en: { name: 'Talent Managers', tag: 'They don’t need to do everything. Just the right things.', text: 'Your child really doesn’t have to be the best at everything. Obviously. It’s just nice if they swim, climb, play music, make things, pick up a little tech and maybe work on their confidence too. You don’t call that an overloaded schedule. You call it discovering their talents. And while they’re hanging upside down at circus class, you’re drinking a matcha and googling “AI classes for kids Amsterdam”.' } },
+    nl: { name: "Talent Managers", tag: "Je kunt niet vroeg genoeg beginnen met ontdekken waar je talent ligt. Gewoon, door overal goed in te worden.", text: "Jullie kind hoeft echt niet overal de beste in te zijn. Natuurlijk niet. Het is alleen wel fijn als ze zwemmen, klimmen, muziek maken, creatief bezig zijn, een beetje techniek meekrijgen en misschien nog iets met zelfvertrouwen. Jullie noemen dat geen volle agenda. Jullie noemen dat kijken waar hun talent ligt. En terwijl het kind bij circus hangt, drinken jullie een matcha en googelen jullie alvast “AI-cursus voor kids Amsterdam”.", why: "de leukste workshops, sportclubs, klimavonturen, science, koken, theater, techniek en alles waarvan je denkt: oh, dit zou echt iets voor haar kunnen zijn.", wrong: "Het gaat mis op woensdag, tussen cello en zwemles, op de brug bij het Amstelstation, met één zwemtas te weinig." },
+    en: { name: "Talent Managers", tag: "It’s never too early to discover where your talents lie. Simply by becoming good at everything.", text: "Your child really doesn’t have to be the best at everything. Of course not. It’s just nice if they swim, climb, make music, do something creative, pick up a bit of tech and maybe work on their confidence too. You don’t call that a full schedule. You call it seeing where their talent lies. And while the child is hanging upside down at circus class, you’re drinking a matcha and already googling “AI classes for kids Amsterdam”.", why: "the best workshops, sports clubs, climbing adventures, science, cooking, theatre, tech and everything that makes you think: oh, this could really be something for her.", wrong: "It goes wrong on Wednesday, between cello and swimming lessons, on the bridge by Amstel Station, with one swimming bag too few." } },
   'thenofomos': { img: 'https://res.cloudinary.com/dhgfmuuo9/image/upload/w_1000,q_auto:good,f_jpg/De_no-fomos_igrclh.png',
-    nl: { name: "De No-FOMO's", tag: 'Amsterdam loopt niet weg. Het is om de hoek. We gaan nog wel een keer.', text: 'Geen FOMO hier; alles is dichtbij, dus tijd zat. Jullie kennen de beste koffie drie straten verderop, maar zijn nog nooit met de kinderen op een rondvaartboot geweest. Artis komt “binnenkort”, de Poezenboot “een keer met bezoek” en die kinderboerderij sluit altijd zooo vroeg. Tot je kind ineens vraagt waarom jullie eigenlijk nog nooit iets leuks doen.' },
-    en: { name: 'The No-FOMOs', tag: 'Amsterdam isn’t going anywhere. It’s around the corner. We’ll go another time.', text: 'No FOMO here, everything’s nearby, so there’s plenty of time. You know the best coffee three streets away, but you’ve never taken the kids on a canal cruise. Artis is “soon”, the Catboat is “when we have visitors”, and the petting zoo always closes soooo early. Until your child suddenly asks why you never actually do anything fun.' } },
+    nl: { name: "De No-FOMO's", tag: "Zoveel te doen. Waarom vandaag iets doen wat volgend jaar ook nog kan?", text: "Geen FOMO hier, alles is dichtbij, dus tijd zat. Jullie kennen de beste koffie drie straten verderop, maar zijn nog nooit met de kinderen op een rondvaartboot geweest. Artis komt “binnenkort”, de Poezenboot “een keer met bezoek” en die kinderboerderij sluit altijd zoooo vroeg. Tot je kind ineens vraagt waarom jullie eigenlijk nog nooit iets leuks doen.", why: "Amsterdamse klassiekers, boten, iconische plekken, seizoensuitjes en dingen waarvan jullie straks zeggen: waarom hebben we dit eigenlijk nooit eerder gedaan?", wrong: "Het gaat mis als er visite komt en jullie ineens moeten weten hoe laat de Poezenboot open gaat." },
+    en: { name: "The No-FOMOs", tag: "So much to do. Why do it today when you could just as easily do it next year?", text: "No FOMO here, everything is close by, so there’s plenty of time. You know the best coffee three streets away, but you’ve never taken the kids on a canal cruise. Artis is “soon”, the Catboat is “when we have visitors” and that petting zoo always closes soooo early. Until your child suddenly asks why you never actually do anything fun.", why: "Amsterdam classics, boats, iconic places, seasonal outings and things you’ll later say: why have we never done this before?", wrong: "It goes wrong when visitors come and you suddenly need to know what time the Catboat opens." } },
 };
 function typeOf(name) {
-  const k = keyOf(name);
-  for (const pair of NAMES.slice(0, 6)) if (keyOf(pair[0]) === k || keyOf(pair[1]) === k) return TYPES[keyOf(pair[0])] || null;
+  const row = cfgRow(name);
+  const cands = [name].concat(row ? [row.en, row.nl].concat(row.aliases || []) : []);
+  for (const c of cands) {
+    const k = keyOf(c);
+    for (const pair of NAMES.slice(0, 6)) {
+      if (keyOf(pair[0]) === k || keyOf(pair[1]) === k) {
+        const t = TYPES[keyOf(pair[0])];
+        if (!t) return null;
+        if (!row) return t;
+        return Object.assign({}, t, { en: Object.assign({}, t.en, { name: row.en }), nl: Object.assign({}, t.nl, { name: row.nl }) });
+      }
+    }
+  }
   return null;
 }
 
@@ -207,16 +228,16 @@ function footer(doc, t, pageNo) {
   doc.text(`${t.page} ${pageNo}`, 40, H - 56, { width: W - 80, align: 'right', lineBreak: false });
 }
 
-function cover(doc, t, page, name, n, lang, ill, ty) {
+function cover(doc, t, page, name, n, lang, ill, ty, weekly) {
   const W = doc.page.width, H = doc.page.height;
   doc.rect(0, 0, W, H).fill(C.paper);
   const g = doc.linearGradient(0, 0, W, 420);
   g.stop(0, '#F1E6F6').stop(0.6, '#FBE4EE').stop(1, '#FDEFE8');
-  doc.rect(0, 0, W, ill ? 410 : 300).fill(g);
+  doc.rect(0, 0, W, ill ? (ty ? 300 : 410) : 300).fill(g);
   let y = 40;
   if (ill) {
     // Poster: the whole illustration (never cropped), centered on the pastel band, white frame
-    const ih = 330, iw = Math.round(ih * (ill.w / ill.h)), ix = Math.round((W - iw) / 2), iy = 44;
+    const ih = ty ? 220 : 330, iw = Math.round(ih * (ill.w / ill.h)), ix = Math.round((W - iw) / 2), iy = 44;
     doc.save().roundedRect(ix - 8, iy - 8, iw + 16, ih + 16, 24).fill('#FFFFFF').restore();
     doc.save().roundedRect(ix, iy, iw, ih, 18).clip();
     try { doc.image(ill.buf, ix, iy, { fit: [iw, ih], align: 'center', valign: 'center' }); } catch (e) {}
@@ -243,8 +264,35 @@ function cover(doc, t, page, name, n, lang, ill, ty) {
   if (ty) {
     doc.font(FONT.bold).fontSize(13.5).fillColor(C.purple).text(ty.tag, 40, doc.y + 6, { width: W - 80, lineGap: 2 });
     doc.font(FONT.regular).fontSize(11).fillColor(C.ink).text(ty.text, 40, doc.y + 8, { width: W - 80, lineGap: 3 });
+    // two cards side by side: why these picks, and where it goes wrong
+    const cwd = (W - 80 - 14) / 2, cy = doc.y + 14, nl = lang === 'nl';
+    const two = [[nl ? 'Daarom koos Amsterdam Families voor jullie:' : 'That’s why Amsterdam Families picked for you:', ty.why, '#FFFFFF', C.purple],
+      [nl ? 'Waar het misgaat?' : 'Where does it go wrong?', ty.wrong, '#FBE4EE', '#B0456F']];
+    const hs = two.map(([h, b]) => doc.font(FONT.extra).fontSize(11).heightOfString(h, { width: cwd - 28 }) + 5 + doc.font(FONT.regular).fontSize(10.5).heightOfString(b, { width: cwd - 28, lineGap: 2 }) + 26);
+    const chh = Math.max(...hs);
+    two.forEach(([h, b, bg, col], i) => {
+      const x = 40 + i * (cwd + 14);
+      doc.save().roundedRect(x, cy, cwd, chh, 14).fill(bg).restore();
+      doc.font(FONT.extra).fontSize(11).fillColor(col).text(h, x + 14, cy + 13, { width: cwd - 28 });
+      doc.font(FONT.regular).fontSize(10.5).fillColor(C.ink).text(b, x + 14, doc.y + 5, { width: cwd - 28, lineGap: 2 });
+    });
+    doc.y = cy + chh;
   }
   doc.font(FONT.bold).fontSize(12.5).fillColor(C.soft).text(t.gift[page](n), 40, doc.y + 14, { width: W - 80, lineGap: 2 });
+  if (ty) {
+    // her closing text (24 Dec 2026); the weekly agenda is only promised to families who ticked that box in the quiz
+    const nl = lang === 'nl';
+    const p1 = nl
+      ? 'Dit zijn favorieten uit onze Top 100 familieplannen' + (weekly ? ', en er komt elke week meer voor jullie bij! Jullie krijgen wekelijks een agenda-update met leuke dingen om te doen voor jullie familietype.' : '.')
+      : 'These are picks from our Top 100 family plans' + (weekly ? ', and there’s more coming for you every week! You’ll get a weekly agenda update with fun things to do for your family type.' : '.');
+    const q = nl ? 'Niet meer blij met jullie familietype?' : 'Don’t like your family type anymore?';
+    const p2 = nl
+      ? ' Geen zorgen! In onze City Shaker kunnen jullie nieuwe quizzen doen, met andere matches die net zo goed bij jullie passen. Of misschien nog wel beter. Probeer ze gerust uit en bewaar de plannen die jullie leuk vinden.'
+      : ' No worries! You can do new quizzes in our City Shaker, with other matches that can be just as good, or an even better fit for your family. Feel free to give them a try and save the plans you like.';
+    doc.font(FONT.regular).fontSize(10.5).fillColor(C.ink).text(p1, 40, doc.y + 6, { width: W - 80, lineGap: 2 });
+    doc.font(FONT.bold).fontSize(10.5).fillColor(C.purple).text(q, 40, doc.y + 6, { width: W - 80, lineGap: 2, continued: true })
+      .font(FONT.regular).fillColor(C.ink).text(p2, { width: W - 80, lineGap: 2 });
+  }
   const d = new Date();
   const ds = d.toLocaleDateString(lang === 'nl' ? 'nl-NL' : 'en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
   doc.font(FONT.regular).fontSize(9.5).fillColor(C.muted).text(`${t.date} ${ds}`, 40, doc.y + 8);
@@ -281,7 +329,7 @@ function itemBlock(doc, it, t, x, y, w, img) {
   if (it.cost && !it.free && px + 80 < x + w) { doc.font(FONT.regular).fontSize(8.5).fillColor(C.muted).text(String(it.cost).replace(/\s+/g, ' '), px + 2, py + 4, { width: x + w - px - pad, height: 11, ellipsis: true }); }
 }
 
-async function buildPdf({ page, name, items, lang }) {
+async function buildPdf({ page, name, items, lang, weekly }) {
   const t = TX[lang === 'nl' ? 'nl' : 'en'];
   const typ = page === 'top100' ? typeOf(name) : null;
   let ill = null;
@@ -296,7 +344,7 @@ async function buildPdf({ page, name, items, lang }) {
   const done = new Promise((resolve) => doc.on('end', () => resolve(Buffer.concat(chunks))));
 
   doc.registerFont('K', FONT.regular); doc.registerFont('KB', FONT.bold); doc.registerFont('KX', FONT.extra);
-  cover(doc, t, page, name, items.length, lang, ill, ty);
+  cover(doc, t, page, name, items.length, lang, ill, ty, weekly);
 
   // photos in parallel (small, fitted), then 2 items per page
   const imgs = await Promise.all(items.map((it) => photo(it.image, 600, 720)));
@@ -316,6 +364,11 @@ async function buildPdf({ page, name, items, lang }) {
 }
 
 module.exports = async function handler(req, res) {
+  try {
+    const rows = await getJson(`${CB}/rest/v1/app_config?config_key=eq.ams_type_names&select=config_value`, { apikey: CB_ANON });
+    const v = rows && rows[0] && rows[0].config_value;
+    if (Array.isArray(v)) CFG_NAMES = v.filter((r) => r && r.en && r.nl);
+  } catch (e) { /* keep the built-in names */ }
   cors(res);
   if (req.method === 'OPTIONS') return res.status(200).end();
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed. Use POST.' });
@@ -348,7 +401,7 @@ module.exports = async function handler(req, res) {
     if (!items.length) return res.status(400).json({ error: 'no picks on this result' });
 
     // 3. the PDF
-    const pdf = await buildPdf({ page: PAGE, name, items, lang });
+    const pdf = await buildPdf({ page: PAGE, name, items, lang, weekly: payload.weekly === true });
 
     // 4. store it (public bucket, unguessable path) and remember the link
     const key = `${row.source}/${row.id}-${lang}.pdf`;
